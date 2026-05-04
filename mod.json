@@ -4,6 +4,7 @@
   "label": "Spanish Chat Translator",
   "description": "Automatically translates Spanish chat messages to English. Displays both original and translated text.",
   "dependencies": ["0ad>=0.28.0"],
+  "ignoreInCompatibilityChecks": true,
   "url": "",
   "license": "MIT"
 }
