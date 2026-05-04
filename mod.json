@@ -1,0 +1,9 @@
+{
+  "name": "spanishmod",
+  "version": "1.0.0",
+  "label": "Spanish Chat Translator",
+  "description": "Automatically translates Spanish chat messages to English. Displays both original and translated text.",
+  "dependencies": ["0ad>=0.28.0"],
+  "url": "",
+  "license": "MIT"
+}
