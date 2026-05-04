@@ -5,7 +5,8 @@
 
 /**
  * Spanish Translator Module
- * Detects Spanish text and provides basic translation to English
+ * Detects Spanish text and provides translation to English
+ * Supports: dictionary-only, API translation with local caching
  */
 class SpanishTranslator {
     constructor() {
@@ -106,6 +107,12 @@ class SpanishTranslator {
             "ya": "already",
             "aun": "still"
         };
+
+        // API translation state
+        this.customDictionary = {};
+        this.dictionaryLoaded = false;
+        this.translationCheckInterval = null;
+        this.initAPITranslation();
     }
 
     isSpanish(text) {
@@ -119,12 +126,21 @@ class SpanishTranslator {
             const word = words[i];
             const cleanWord = word.replace(/[.,!?;:]$/, "");
             if (this.spanishWords[cleanWord]) spanishWordCount++;
+            if (this.customDictionary[cleanWord]) spanishWordCount++;
         }
         return words.length > 0 && (spanishWordCount / words.length) > 0.3;
     }
 
     translate(text) {
         if (!text || typeof text !== "string") return text;
+
+        // Check custom dictionary first (from API)
+        const lowerText = text.toLowerCase();
+        if (this.customDictionary[lowerText]) {
+            return this.customDictionary[lowerText];
+        }
+
+        // Fall back to word-by-word dictionary
         let result = text;
         for (let key in this.spanishWords) {
             if (!this.spanishWords.hasOwnProperty(key)) continue;
@@ -138,6 +154,109 @@ class SpanishTranslator {
             }
         }
         return result;
+    }
+
+    // API Translation Support
+    initAPITranslation() {
+        this.loadCustomDictionary();
+        this.startTranslationCheck();
+    }
+
+    loadCustomDictionary() {
+        const dictPath = "moddata/spanishmod/dictionary.json";
+        if (Engine.FileExists(dictPath)) {
+            try {
+                this.customDictionary = Engine.ReadJSONFile(dictPath);
+                this.dictionaryLoaded = true;
+            } catch(e) {
+                // Ignore errors
+            }
+        }
+    }
+
+    saveCustomDictionary() {
+        const dictPath = "moddata/spanishmod/dictionary.json";
+        try {
+            Engine.WriteJSONFile(dictPath, this.customDictionary);
+        } catch(e) {
+            // Ignore errors
+        }
+    }
+
+    queueSentenceForTranslation(text) {
+        const queuePath = "moddata/spanishmod/queue.json";
+        let queue = [];
+        if (Engine.FileExists(queuePath)) {
+            try {
+                queue = Engine.ReadJSONFile(queuePath);
+            } catch(e) {
+                queue = [];
+            }
+        }
+
+        // Avoid duplicates
+        const exists = queue.some(entry => entry.text === text);
+        if (!exists) {
+            queue.push({ "text": text, "timestamp": Date.now() });
+            try {
+                Engine.WriteJSONFile(queuePath, queue);
+            } catch(e) {
+                // Ignore errors
+            }
+        }
+    }
+
+    checkForTranslations() {
+        // Reload custom dictionary (proxy may have added translations)
+        this.loadCustomDictionary();
+
+        // Check ChatOverlay messages for pending translations
+        if (typeof g_Chat !== 'undefined' && g_Chat.ChatOverlay) {
+            const overlayMessages = g_Chat.ChatOverlay.chatMessages;
+            for (let i = 0; i < overlayMessages.length; i++) {
+                const msg = overlayMessages[i];
+                if (!msg || !msg.text) continue;
+
+                // Check if this is a Spanish message waiting for translation
+                const match = msg.text.match(/\(ES\) (.+?) -> \(EN\) \[translating.*?\]/);
+                if (match) {
+                    const originalText = match[1];
+                    const lowerText = originalText.toLowerCase();
+                    if (this.customDictionary[lowerText]) {
+                        overlayMessages[i].text = "(ES) " + originalText + " -> (EN) " + this.customDictionary[lowerText];
+                    }
+                }
+            }
+            g_Chat.ChatOverlay.displayChatMessages();
+        }
+
+        // Check ChatHistory messages
+        if (typeof g_Chat !== 'undefined' && g_Chat.ChatHistory) {
+            const historyMessages = g_Chat.ChatHistory.chatMessages;
+            for (let i = 0; i < historyMessages.length; i++) {
+                const msg = historyMessages[i];
+                if (!msg || !msg.txt) continue;
+
+                const match = msg.txt.match(/\(ES\) (.+?) -> \(EN\) \[translating.*?\]/);
+                if (match) {
+                    const originalText = match[1];
+                    const lowerText = originalText.toLowerCase();
+                    if (this.customDictionary[lowerText]) {
+                        historyMessages[i].txt = "(ES) " + originalText + " -> (EN) " + this.customDictionary[lowerText];
+                    }
+                }
+            }
+            g_Chat.ChatHistory.displayChatHistory();
+        }
+    }
+
+    startTranslationCheck() {
+        if (this.translationCheckInterval) return;
+
+        // Check every 3 seconds for completed translations
+        this.translationCheckInterval = setInterval(() => {
+            this.checkForTranslations();
+        }, 3000);
     }
 }
 
@@ -191,10 +310,32 @@ class ChatMessageFormatPlayer {
 			if (g_SpanishTranslator.isSpanish(msg.text))
 			{
 				const originalText = msg.text;
-				const translated = g_SpanishTranslator.translate(msg.text);
-				if (translated !== msg.text)
+				const lowerText = msg.text.toLowerCase();
+
+				// Check if we have a full-sentence translation from API
+				if (g_SpanishTranslator.customDictionary[lowerText])
 				{
-					msg.text = "(ES) " + originalText + " -> (EN) " + translated;
+					msg.text = "(ES) " + originalText + " -> (EN) " + g_SpanishTranslator.customDictionary[lowerText];
+				}
+				else
+				{
+					// Try word-by-word translation first
+					const translated = g_SpanishTranslator.translate(msg.text);
+
+					if (translated !== msg.text)
+					{
+						// We got a dictionary translation
+						msg.text = "(ES) " + originalText + " -> (EN) " + translated;
+
+						// Still queue for API to get better translation
+						g_SpanishTranslator.queueSentenceForTranslation(originalText);
+					}
+					else
+					{
+						// No dictionary translation - queue for API and show translating
+						g_SpanishTranslator.queueSentenceForTranslation(originalText);
+						msg.text = "(ES) " + originalText + " -> (EN) [translating...]";
+					}
 				}
 			}
 			// SPANISH TRANSLATOR MODIFICATION END
