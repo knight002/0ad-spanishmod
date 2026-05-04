@@ -159,12 +159,17 @@ class SpanishTranslator {
     // API Translation Support
     loadCustomDictionary() {
         var dictPath = "moddata/spanishmod/dictionary.json";
+        print("spanishmod: Checking for " + dictPath);
         if (Engine.FileExists(dictPath)) {
+            print("spanishmod: Found dictionary.json!");
             try {
                 this.customDictionary = Engine.ReadJSONFile(dictPath);
+                print("spanishmod: Loaded dictionary with " + Object.keys(this.customDictionary).length + " entries");
             } catch(e) {
-                // Ignore errors
+                print("spanishmod: Error reading dictionary - " + e);
             }
+        } else {
+            print("spanishmod: dictionary.json not found at " + dictPath);
         }
     }
 
