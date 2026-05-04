@@ -5,7 +5,8 @@
 
 /**
  * Spanish Translator Module
- * Detects Spanish text and provides basic translation to English
+ * Detects Spanish text and provides translation to English
+ * Supports: dictionary-only, API translation with local caching
  */
 class SpanishTranslator {
     constructor() {
@@ -106,38 +107,95 @@ class SpanishTranslator {
             "ya": "already",
             "aun": "still"
         };
+
+        // API translation state
+        this.customDictionary = {};
     }
 
     isSpanish(text) {
         if (!text || typeof text !== "string") return false;
-        const lowerText = text.toLowerCase();
-        const spanishChars = /[áéíóúñ¿¡]/;
+        var lowerText = text.toLowerCase();
+        var spanishChars = /[áéíóúñ¿¡]/;
         if (spanishChars.test(text)) return true;
-        const words = lowerText.split(/\s+/);
-        let spanishWordCount = 0;
-        for (let i = 0; i < words.length; i++) {
-            const word = words[i];
-            const cleanWord = word.replace(/[.,!?;:]$/, "");
+        var words = lowerText.split(/\s+/);
+        var spanishWordCount = 0;
+        for (var i = 0; i < words.length; i++) {
+            var word = words[i];
+            var cleanWord = word.replace(/[.,!?;:]$/, "");
             if (this.spanishWords[cleanWord]) spanishWordCount++;
+            if (this.customDictionary[cleanWord]) spanishWordCount++;
         }
         return words.length > 0 && (spanishWordCount / words.length) > 0.3;
     }
 
     translate(text) {
         if (!text || typeof text !== "string") return text;
-        let result = text;
-        for (let key in this.spanishWords) {
+
+        // Reload custom dictionary to get latest translations from proxy
+        this.loadCustomDictionary();
+
+        // Check custom dictionary first (from API)
+        var lowerText = text.toLowerCase();
+        if (this.customDictionary[lowerText]) {
+            return this.customDictionary[lowerText];
+        }
+
+        // Fall back to word-by-word dictionary
+        var result = text;
+        for (var key in this.spanishWords) {
             if (!this.spanishWords.hasOwnProperty(key)) continue;
-            const spanish = key;
-            const english = this.spanishWords[key];
+            var spanish = key;
+            var english = this.spanishWords[key];
             try {
-                const regex = new RegExp(spanish.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), "gi");
+                var regex = new RegExp(spanish.replace(/[.*+?^${}()|[\]\]/g, '\\$&'), "gi");
                 result = result.replace(regex, english);
             } catch(e) {
                 // Skip invalid regex patterns
             }
         }
         return result;
+    }
+
+    // API Translation Support
+    loadCustomDictionary() {
+        var dictPath = "moddata/spanishmod/dictionary.json";
+        if (Engine.FileExists(dictPath)) {
+            try {
+                this.customDictionary = Engine.ReadJSONFile(dictPath);
+            } catch(e) {
+                // Ignore errors
+            }
+        }
+    }
+
+    queueSentenceForTranslation(text) {
+        var queuePath = "moddata/spanishmod/queue.json";
+        var queue = [];
+        if (Engine.FileExists(queuePath)) {
+            try {
+                queue = Engine.ReadJSONFile(queuePath);
+            } catch(e) {
+                queue = [];
+            }
+        }
+
+        // Avoid duplicates
+        var exists = false;
+        for (var i = 0; i < queue.length; i++) {
+            if (queue[i].text === text) {
+                exists = true;
+                break;
+            }
+        }
+
+        if (!exists) {
+            queue.push({"text": text, "timestamp": Date.now()});
+            try {
+                Engine.WriteJSONFile(queuePath, queue);
+            } catch(e) {
+                // Ignore errors
+            }
+        }
     }
 }
 
@@ -163,7 +221,7 @@ class ChatMessageFormatPlayer {
 		if (!msg.text)
 			return "";
 
-		let isMe = msg.text.startsWith("/me ");
+		var isMe = msg.text.startsWith("/me ");
 		if (!isMe && !this.parseMessageAddressee(msg))
 			return "";
 
@@ -180,7 +238,7 @@ class ChatMessageFormatPlayer {
 			msg.text = translate(msg.text);
 			if (msg.translateParameters)
 			{
-				const parameters = msg.parameters || {};
+				var parameters = msg.parameters || {};
 				translateObjectKeys(parameters, msg.translateParameters);
 				msg.text = sprintf(msg.text, parameters);
 			}
@@ -190,25 +248,47 @@ class ChatMessageFormatPlayer {
 			// SPANISH TRANSLATOR MODIFICATION START
 			if (g_SpanishTranslator.isSpanish(msg.text))
 			{
-				const originalText = msg.text;
-				const translated = g_SpanishTranslator.translate(msg.text);
-				if (translated !== msg.text)
+				var originalText = msg.text;
+				var lowerText = msg.text.toLowerCase();
+
+				// Check if we have a full-sentence translation from API
+				if (g_SpanishTranslator.customDictionary[lowerText])
 				{
-					msg.text = "(ES) " + originalText + " -> (EN) " + translated;
+					msg.text = "(ES) " + originalText + " -> (EN) " + g_SpanishTranslator.customDictionary[lowerText];
+				}
+				else
+				{
+					// Try word-by-word translation first
+					var translated = g_SpanishTranslator.translate(msg.text);
+
+					if (translated !== msg.text)
+					{
+						// We got a dictionary translation
+						msg.text = "(ES) " + originalText + " -> (EN) " + translated;
+
+						// Still queue for API to get better translation
+						g_SpanishTranslator.queueSentenceForTranslation(originalText);
+					}
+					else
+					{
+						// No dictionary translation - queue for API
+						g_SpanishTranslator.queueSentenceForTranslation(originalText);
+						msg.text = "(ES) " + originalText + " -> (EN) [translating...]";
+					}
 				}
 			}
 			// SPANISH TRANSLATOR MODIFICATION END
 
 			msg.text = escapeText(msg.text);
 
-			const userName = g_PlayerAssignments[Engine.GetPlayerGUID()].name;
+			var userName = g_PlayerAssignments[Engine.GetPlayerGUID()].name;
 			if (userName != g_PlayerAssignments[msg.guid].name &&
 			    msg.text.toLowerCase().indexOf(splitRatingFromNick(userName).nick.toLowerCase()) != -1)
 				soundNotification("nick");
 		}
 
 		// GUID for players, playerID for AIs
-		const coloredUsername = msg.guid != -1 ? colorizePlayernameByGUID(msg.guid) : colorizePlayernameByID(msg.player);
+		var coloredUsername = msg.guid != -1 ? colorizePlayernameByGUID(msg.guid) : colorizePlayernameByID(msg.player);
 
 		return {
 			"text": sprintf(translate(this.strings[isMe ? "me" : "regular"][msg.context ? "context" : "no-context"]), {
@@ -236,19 +316,19 @@ class ChatMessageFormatPlayer {
 
 		// GUID is "local" in single-player, some string in multiplayer.
 		// Chat messages sent by the simulation (AI) come with the playerID.
-		const senderID = msg.player ? msg.player : (g_PlayerAssignments[msg.guid] || msg).player;
+		var senderID = msg.player ? msg.player : (g_PlayerAssignments[msg.guid] || msg).player;
 
-		const isSender = msg.guid ?
+		var isSender = msg.guid ?
 			msg.guid == Engine.GetPlayerGUID() :
 			senderID == Engine.GetPlayerID();
 
 		// Parse private message
-		const isPM = msg.cmd == "/msg";
-		let addresseeGUID;
+		var isPM = msg.cmd == "/msg";
+		var addresseeGUID;
 		if (isPM)
 		{
 			addresseeGUID = this.matchUsername(msg.text);
-			const addressee = g_PlayerAssignments[addresseeGUID];
+			var addressee = g_PlayerAssignments[addresseeGUID];
 			if (!addressee)
 			{
 				if (msg.player === undefined)
@@ -259,7 +339,7 @@ class ChatMessageFormatPlayer {
 		}
 
 		// Set context string
-		const addresseeType = this.AddresseeTypes.find(type => type.command == msg.cmd);
+		var addresseeType = this.AddresseeTypes.find(function(type) { return type.command == msg.cmd; });
 		if (!addresseeType)
 		{
 			if (isSender)
@@ -291,7 +371,7 @@ class ChatMessageFormatPlayer {
 		// We already should only be receiving messages that were meant for us. The following
 		// consistency check rejects a message only if it was manipulated by the sender or if it was
 		// sent before a relevant simulation change occurred.
-		const visible = isSender || (addresseeType.isAddressee(senderID, Engine.GetPlayerID()) &&
+		var visible = isSender || (addresseeType.isAddressee(senderID, Engine.GetPlayerID()) &&
 			(!isPM || addresseeGUID === Engine.GetPlayerGUID()));
 		msg.isVisiblePM = isPM && visible;
 
@@ -306,11 +386,11 @@ class ChatMessageFormatPlayer {
 		if (!text)
 			return "";
 
-		let match = "";
-		let playerGUID = "";
-		for (const guid in g_PlayerAssignments)
+		var match = "";
+		var playerGUID = "";
+		for (var guid in g_PlayerAssignments)
 		{
-			const pName = g_PlayerAssignments[guid].name;
+			var pName = g_PlayerAssignments[guid].name;
 			if (text.startsWith(pName) && pName.length > match.length)
 			{
 				match = pName;
