@@ -114,7 +114,7 @@ class SpanishTranslator {
 
     isSpanish(text) {
         if (!text || typeof text !== "string") return false;
-        var lowerText = text.toLowerCase();
+        var lowerText = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
         var spanishChars = /[áéíóúñ¿¡]/;
         if (spanishChars.test(text)) return true;
         var words = lowerText.split(/\s+/);
@@ -134,11 +134,29 @@ class SpanishTranslator {
         // Reload custom dictionary to get latest translations from proxy
         this.loadCustomDictionary();
 
+        // Normalize accents: remove accents for lookup
+        var normalizeText = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
         // Check custom dictionary first (from API)
-        var lowerText = text.toLowerCase();
-        if (this.customDictionary[lowerText]) {
-            return this.customDictionary[lowerText];
+        if (this.customDictionary[normalizeText]) {
+            return this.customDictionary[normalizeText];
         }
+
+        // Fall back to word-by-word dictionary
+        var result = text;
+        for (var key in this.spanishWords) {
+            if (!this.spanishWords.hasOwnProperty(key)) continue;
+            var spanish = key;
+            var english = this.spanishWords[key];
+            try {
+                var regex = new RegExp(spanish.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), "gi");
+                result = result.replace(regex, english);
+            } catch(e) {
+                // Skip invalid regex patterns
+            }
+        }
+        return result;
+    }
 
         // Fall back to word-by-word dictionary
         var result = text;
