@@ -13,16 +13,26 @@ Automatically translates Spanish chat messages to English in-game.
 
 ## Installation
 
-1. Copy the `spanishmod` folder to your 0 A.D. mods directory:
+### Option 1: Clone with Git (Recommended)
+
+```bash
+# Clone this repository into your 0 A.D. mods folder
+git clone https://github.com/knight002/0ad-spanishmod.git ~/.local/share/0ad/mods/spanishmod
+```
+
+### Option 2: Manual Download
+
+1. Download the mod from: https://github.com/knight002/0ad-spanishmod/archive/refs/heads/main.zip
+2. Extract and copy the `spanishmod` folder to your 0 A.D. mods directory:
    - **Linux**: `~/.local/share/0ad/mods/` or `~/.config/0ad/mods/`
    - **Windows**: `C:\Users\YourName\Documents\My Games\0ad\mods\`
-   - **macOS**: `~/Library/Application Support/0ad/mods/`
+   - **macOS**: `~/Library/Application Support/0ad/mods\`
 
-2. Launch 0 A.D.
+### Activate the Mod
 
-3. Go to **Settings → Mod Selection**
-
-4. Enable "Spanish Chat Translator" and click **Reload**
+1. Launch 0 A.D.
+2. Go to **Settings → Mod Selection**
+3. Enable "Spanish Chat Translator" and click **Reload**
 
 ## Usage
 
