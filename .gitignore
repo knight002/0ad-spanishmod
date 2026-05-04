@@ -1,0 +1,10 @@
+# Ignore JSON files that belong in moddata/, not in the mod itself
+*.json
+
+# Ignore OS-specific files
+.DS_Store
+Thumbs.db
+
+# Ignore any log files
+*.log
+*.html

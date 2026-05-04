@@ -3,7 +3,6 @@
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODDATA_DIR="$HOME/.local/share/0ad/moddata/spanishmod"
-PID_FILE="$MODDATA_DIR/.pids"
 CLEANUP_DONE=0
 
 # Create moddata directory

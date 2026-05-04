@@ -9,14 +9,17 @@ import time
 import os
 import sys
 import argparse
-import requests
+try:
+    import requests
+except ImportError:
+    print("Error: requests library not installed. Install with: pip install requests")
+    sys.exit(1)
 
 def get_moddata_path():
     """Get the moddata path for different operating systems."""
     if os.name == 'nt':  # Windows
-        return os.path.expanduser(r"~\Documents\My Games\0ad\moddata\spanishmod")
+        return os.path.expanduser(r"~\\Documents\\My Games\\0ad\\moddata\\spanishmod")
     elif os.name == 'posix':  # Linux/macOS
-        # Check common paths
         paths = [
             os.path.expanduser("~/.local/share/0ad/moddata/spanishmod"),
             os.path.expanduser("~/.config/0ad/moddata/spanishmod"),
