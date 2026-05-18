@@ -74,3 +74,8 @@ Edit `gui/session/chat/ChatMessageFormatPlayer.js` and add more words to the `sp
 ```javascript
 "your_spanish_word": "english_translation"
 ```
+
+### 0ad repo
+
+https://gitea.wildfiregames.com/0ad/0ad.git
+
