@@ -192,9 +192,25 @@ class SpanishTranslator {
 		if (p.line) {
 			const esc = (typeof escapeText === "function") ? escapeText(p.text) : p.text;
 			const prefix = p.context ? "(" + p.context + ") " : "";
-			p.line.text = prefix + p.userTag + " " + this.formatBidir(p.dir, translation, esc);
-			if (typeof g_Chat !== "undefined" && g_Chat && g_Chat.ChatOverlay)
-				g_Chat.ChatOverlay.displayChatMessages();
+			const lineText = prefix + p.userTag + " " + this.formatBidir(p.dir, translation, esc);
+			const rawText = p.line.text; // the untranslated line still stored now
+			p.line.text = lineText;
+			if (typeof g_Chat !== "undefined" && g_Chat) {
+				// On-screen overlay refresh (already what we did before).
+				if (g_Chat.ChatOverlay)
+					g_Chat.ChatOverlay.displayChatMessages();
+				// In-game chat WINDOW (the scrollable history): it holds its own
+				// string copy (ChatHistory.chatMessages[i].txt), captured at
+				// arrival time, so refresh the matching entry in place. Matching
+				// by the pre-update text is order-independent (the history entry
+				// is pushed after parse() returns, so we can't grab it by ref).
+				if (g_Chat.ChatHistory && g_Chat.ChatHistory.chatMessages) {
+					for (const h of g_Chat.ChatHistory.chatMessages)
+						if (h.txt === rawText)
+							h.txt = lineText;
+					g_Chat.ChatHistory.displayChatHistory();
+				}
+			}
 		}
 	}
 
