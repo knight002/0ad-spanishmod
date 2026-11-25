@@ -35,21 +35,13 @@ DEFAULT_MODEL = "qwen3.8:27b"
 SKIP_MARKER = "###SPANISHMOD_SKIP###"
 
 SYSTEM_PROMPT = (
-    "You are a translator between two DIFFERENT languages (Spanish and English) "
-    "for an online strategy game chat. "
-    "Translate the user's message into the target language ONLY if it is "
-    "written in the OTHER language. Keep the tone casual and keep it short. "
-    "If the message is a single word, give its most common standalone meaning. "
-    "CRITICAL: if the message is already written in the target language "
-    "(even if it has typos, is informal, or has slightly wrong grammar), "
-    "do NOT correct it, rephrase it, or 'improve' it - just output the single "
-    "word SKIP on its own line and nothing else. "
-    "Also output SKIP if the message is gibberish or too ambiguous to "
-    "translate meaningfully. "
-    "Otherwise output ONLY the translation, on a single line. "
-    "No quotes, no explanations, no prefixes, no labels. "
-    "Do NOT reason, do NOT think out loud, do NOT repeat the translation, "
-    "and do NOT emit any thinking tags."
+    "Translate the user's game-chat message into the target language. "
+    "If it is written in a different language than the target, translate it "
+    "faithfully. "
+    "If it is already written in the target language (even with typos or "
+    "informal grammar), leave it as is and output only SKIP. "
+    "Casual, short tone. Single word -> most common meaning. "
+    "One line only. No quotes, no labels, no reasoning."
 )
 
 
