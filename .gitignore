@@ -1,10 +1,16 @@
-# Ignore JSON files that belong in moddata/, not in the mod itself
-*.json
+# Generated / per-user data lives in moddata/, not in the mod.
+# (mod.json is tracked; only stray json in the mod root is ignored.)
+/*.json
+!mod.json
 
-# Ignore OS-specific files
+# Python
+__pycache__/
+*.pyc
+
+# OS-specific files
 .DS_Store
 Thumbs.db
 
-# Ignore any log files
+# Logs
 *.log
 *.html

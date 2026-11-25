@@ -1,8 +1,8 @@
 {
   "name": "spanishmod",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "label": "Spanish Chat Translator",
-  "description": "Automatically translates Spanish chat messages to English. Displays both original and translated text.",
+  "description": "Translates Spanish<->English chat using a local Ollama service (qwen3.8:27b). The LLM decides what is translatable; /tr sends English as Spanish.",
   "dependencies": ["0ad>=0.28.0"],
   "ignoreInCompatibilityChecks": true,
   "url": "",

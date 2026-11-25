@@ -1,153 +1,67 @@
 /**
- * ChatMessageFormatPlayer for spanishmod - 0.28.0 compatible
- * Modified to translate Spanish chat messages to English
+ * ChatMessageFormatPlayer for spanishmod - overrides the base game version.
+ *
+ * Adds live chat translation for the in-game (session) page:
+ *   - Incoming Spanish messages are shown translated as:  <user> (EN) <english> (ES) <original>
+ *   - A phrase already in the local cache is translated instantly.
+ *   - A brand-new phrase is shown as-is first, queued to the local translation
+ *     service, then the line is updated in place once the translation lands.
+ *
+ * The shared SpanishTranslator + /tr core live in gui/common/zz_spanishmod.js
+ * (loaded by both the session and the ready-room pages). This file only adds
+ * the session-specific incoming hook.
+ *
+ * Hot-reload caveat: 0 A.D. "reload page" re-runs only the changed file in a
+ * fresh scope and does NOT re-run a newly added gui/common file, and it cannot
+ * drop a lingering timer from a previously loaded (now deleted) file. So in a
+ * stale session, g_SpanishTranslator can be undefined here. If the shared
+ * script has not loaded into this scope, create the translator here as a
+ * fallback (same class, so behaviour is identical) and keep a no-op poller so
+ * any stale poll timer references a defined global instead of throwing. A full
+ * game restart always uses the shared gui/common copy.
  */
-
-/**
- * Spanish Translator Module
- * Detects Spanish text and provides basic translation to English
- */
-class SpanishTranslator {
-    constructor() {
-        this.spanishWords = {
-            "hola": "hello",
-            "adios": "goodbye",
-            "gracias": "thank you",
-            "por favor": "please",
-            "si": "yes",
-            "no": "no",
-            "buenos dias": "good morning",
-            "buenas tardes": "good afternoon",
-            "buenas noches": "good night",
-            "lo siento": "sorry",
-            "perdon": "excuse me",
-            "ayuda": "help",
-            "atacar": "attack",
-            "defensa": "defense",
-            "soldado": "soldier",
-            "arquero": "archer",
-            "caballo": "horse",
-            "infanteria": "infantry",
-            "ejercito": "army",
-            "enemigo": "enemy",
-            "amigo": "friend",
-            "aliado": "ally",
-            "victoria": "victory",
-            "derrota": "defeat",
-            "construir": "build",
-            "edificio": "building",
-            "casa": "house",
-            "muro": "wall",
-            "torre": "tower",
-            "recurso": "resource",
-            "madera": "wood",
-            "piedra": "stone",
-            "metal": "metal",
-            "comida": "food",
-            "oro": "gold",
-            "ir": "go",
-            "venir": "come",
-            "estar": "be",
-            "tener": "have",
-            "querer": "want",
-            "poder": "can",
-            "hacer": "do",
-            "decir": "say",
-            "ver": "see",
-            "dar": "give",
-            "saber": "know",
-            "aqui": "here",
-            "alli": "there",
-            "ahora": "now",
-            "despues": "later",
-            "antes": "before",
-            "mucho": "much",
-            "poco": "little",
-            "grande": "big",
-            "pequeno": "small",
-            "bueno": "good",
-            "malo": "bad",
-            "nuevo": "new",
-            "viejo": "old",
-            "donde": "where",
-            "cuando": "when",
-            "por que": "why",
-            "quien": "who",
-            "que": "what",
-            "como": "how",
-            "vamos": "let's go",
-            "necesito": "I need",
-            "tengo": "I have",
-            "voy": "I go",
-            "estoy": "I am",
-            "eres": "you are",
-            "es": "is",
-            "son": "are",
-            "nosotros": "we",
-            "vosotros": "you all",
-            "ellos": "they",
-            "mira": "look",
-            "cuidado": "careful",
-            "rapido": "fast",
-            "lento": "slow",
-            "fuerte": "strong",
-            "debil": "weak",
-            "bien": "well",
-            "mal": "badly",
-            "tambien": "also",
-            "solo": "only",
-            "todos": "all",
-            "nada": "nothing",
-            "algo": "something",
-            "alguien": "someone",
-            "nadie": "nobody",
-            "siempre": "always",
-            "nunca": "never",
-            "ya": "already",
-            "aun": "still"
-        };
-    }
-
-    isSpanish(text) {
-        if (!text || typeof text !== "string") return false;
-        const lowerText = text.toLowerCase();
-        const spanishChars = /[áéíóúñ¿¡]/;
-        if (spanishChars.test(text)) return true;
-        const words = lowerText.split(/\s+/);
-        let spanishWordCount = 0;
-        for (let i = 0; i < words.length; i++) {
-            const word = words[i];
-            const cleanWord = word.replace(/[.,!?;:]$/, "");
-            if (this.spanishWords[cleanWord]) spanishWordCount++;
-        }
-        return words.length > 0 && (spanishWordCount / words.length) > 0.3;
-    }
-
-    translate(text) {
-        if (!text || typeof text !== "string") return text;
-        let result = text;
-        for (let key in this.spanishWords) {
-            if (!this.spanishWords.hasOwnProperty(key)) continue;
-            const spanish = key;
-            const english = this.spanishWords[key];
-            try {
-                const regex = new RegExp(spanish.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), "gi");
-                result = result.replace(regex, english);
-            } catch(e) {
-                // Skip invalid regex patterns
-            }
-        }
-        return result;
-    }
+if (typeof g_SpanishTranslator === "undefined" || !g_SpanishTranslator) {
+	if (typeof SpanishTranslator === "function")
+		g_SpanishTranslator = new SpanishTranslator();
+	else
+		g_SpanishTranslator = {
+			"cache": { "es_en": {}, "en_es": {} },
+			"pending": [],
+			"outgoing": {},
+			"reloadCache": function () {
+				try {
+					if (Engine.FileExists("moddata/spanishmod/dictionary.json")) {
+						const d = Engine.ReadJSONFile("moddata/spanishmod/dictionary.json") || {};
+						this.cache.es_en = d.es_en || {};
+						this.cache.en_es = d.en_es || {};
+					}
+				} catch (e) {}
+			},
+			"isEnabled": function () { return true; },
+			"norm": function (text) {
+				if (!text) return "";
+				let t = String(text).toLowerCase().trim();
+				if (t.normalize) t = t.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+				return t.replace(/\s+/g, " ").replace(/^[.,!?;:¿¡]+|[.,!?;:¿¡]+$/g, "");
+			},
+			"isSpanish": function () { return false; },
+			"lookup": function (dir, key) { return (this.cache[dir] && this.cache[dir][key]) || null; },
+			"queue": function () {},
+		};
+	if (typeof spanishmodPollPending !== "function")
+		spanishmodPollPending = function () {
+			if (g_SpanishTranslator.pending.length)
+				g_SpanishTranslator.reloadCache();
+			setTimeout(spanishmodPollPending, 1000);
+		};
 }
-
-const g_SpanishTranslator = new SpanishTranslator();
 
 /**
  * This class interprets the given message as a chat text sent by a player to a selected addressee.
  * It supports the /me command, translation and acoustic notification.
  */
-class ChatMessageFormatPlayer {
+class ChatMessageFormatPlayer
+{
 	constructor()
 	{
 		this.AddresseeTypes = [];
@@ -175,6 +89,10 @@ class ChatMessageFormatPlayer {
 		if (!msg.text)
 			return "";
 
+		// SPANISH TRANSLATOR: set when an incoming phrase was queued for
+		// translation and its chat line should be updated in place later.
+		let pendingKey = null;
+
 		if (msg.translate)
 		{
 			msg.text = translate(msg.text);
@@ -187,19 +105,49 @@ class ChatMessageFormatPlayer {
 		}
 		else
 		{
-			// SPANISH TRANSLATOR MODIFICATION START
-			if (g_SpanishTranslator.isSpanish(msg.text))
+		// SPANISH TRANSLATOR: translate incoming Spanish (cache-first, queue on miss)
+		// Guard: in a stale hot-reload the gui/common/zz_spanishmod.js file may not
+		// have been loaded into this page scope; if so, just show the raw line
+		// instead of throwing. A full game restart always loads it.
+		let displayText = msg.text;
+		if (typeof g_SpanishTranslator !== "undefined" && g_SpanishTranslator)
+		{
+			// Refresh the cache once per message (event-driven, cheap, and always
+			// reflects the latest output of the local service). The service writes
+			// atomically, so this read can never see a partial file.
+			g_SpanishTranslator.reloadCache();
+			const isLocal = (msg.guid == Engine.GetPlayerGUID()) || (msg.guid == "local");
+			if (isLocal)
 			{
-				const originalText = msg.text;
-				const translated = g_SpanishTranslator.translate(msg.text);
-				if (translated !== msg.text)
-				{
-					msg.text = "(ES) " + originalText + " -> (EN) " + translated;
-				}
+				// My own outgoing (e.g. sent via /tr): annotate with the English
+				// I typed, e.g. "que pasa (EN) what's up".
+				const okey = g_SpanishTranslator.norm(msg.text);
+				const english = g_SpanishTranslator.outgoing[okey];
+				if (english)
+					displayText = msg.text + " (EN) " + english;
 			}
-			// SPANISH TRANSLATOR MODIFICATION END
+			else if (g_SpanishTranslator.isEnabled())
+			{
+				// Everyone else's line: let the service decide. No local
+				// language heuristic - the LLM translates it if it's
+				// translatable, or marks it SKIP (in which case we leave the
+				// line alone).
+				const key = g_SpanishTranslator.norm(msg.text);
+				const translation = g_SpanishTranslator.lookup("es_en", key);
+				if (translation && !g_SpanishTranslator.isSkip(translation))
+					displayText = "(EN) " + translation + " (ES) " + msg.text;
+				else if (!translation)
+				{
+					g_SpanishTranslator.queue("es_en", msg.text);
+					pendingKey = key;
+				}
+				// translation === SKIP: already known to be untranslatable,
+				// show the original line as-is.
+			}
+		}
+		// END SPANISH TRANSLATOR
 
-			msg.text = escapeText(msg.text);
+		msg.text = escapeText(displayText);
 
 			const userName = g_PlayerAssignments[Engine.GetPlayerGUID()].name;
 			if (userName != g_PlayerAssignments[msg.guid].name &&
@@ -209,15 +157,32 @@ class ChatMessageFormatPlayer {
 
 		// GUID for players, playerID for AIs
 		const coloredUsername = msg.guid != -1 ? colorizePlayernameByGUID(msg.guid) : colorizePlayernameByID(msg.player);
+		const userTag = sprintf(translate("<%(user)s>"), { "user": coloredUsername });
 
-		return {
+		const result = {
 			"text": sprintf(translate(this.strings[isMe ? "me" : "regular"][msg.context ? "context" : "no-context"]), {
 				"message": msg.text,
 				"context": msg.context ? translateWithContext("chat message context", msg.context) : "",
 				"user": coloredUsername,
-				"userTag": sprintf(translate("<%(user)s>"), { "user": coloredUsername })
+				"userTag": userTag
 			})
 		};
+
+		// SPANISH TRANSLATOR: attach the freshly-built line to the pending update
+		// so it can be refreshed in place once the translation arrives.
+		if (pendingKey)
+		{
+			const p = g_SpanishTranslator.pending[g_SpanishTranslator.pending.length - 1];
+			if (p && p.key === pendingKey)
+			{
+				p.line = result;
+				p.userTag = userTag;
+				p.context = msg.context;
+			}
+		}
+		// END SPANISH TRANSLATOR
+
+		return result;
 	}
 
 	/**
@@ -288,9 +253,9 @@ class ChatMessageFormatPlayer {
 			}
 		}
 
-		// We already should only be receiving messages that were meant for us. The following
-		// consistency check rejects a message only if it was manipulated by the sender or if it was
-		// sent before a relevant simulation change occurred.
+		// We already should only be receiving messages that are meant for us. The following
+		// consistency check rejects a message only if it was manipulated by the sender or if it
+		// was sent before a relevant simulation change occurred.
 		const visible = isSender || (addresseeType.isAddressee(senderID, Engine.GetPlayerID()) &&
 			(!isPM || addresseeGUID === Engine.GetPlayerGUID()));
 		msg.isVisiblePM = isPM && visible;

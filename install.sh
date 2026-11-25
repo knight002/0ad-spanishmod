@@ -39,10 +39,12 @@ if [ $? -eq 0 ]; then
     echo "Mod installed successfully!"
     echo ""
     echo "Next steps:"
-    echo "1. Launch 0 A.D."
-    echo "2. Go to Settings → Mod Selection"
-    echo "3. Enable 'Spanish Chat Translator'"
-    echo "4. Click 'Reload'"
+    echo "1. Start the translation service:  cd $MOD_PATH/spanishmod && ./run-translator.sh"
+    echo "   (requires a running Ollama server with the model pulled)"
+    echo "2. Launch 0 A.D."
+    echo "3. Go to Settings → Mod Selection"
+    echo "4. Enable 'Spanish Chat Translator'"
+    echo "5. Click 'Reload'"
 else
     echo "Installation failed!"
     exit 1
