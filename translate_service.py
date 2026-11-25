@@ -35,14 +35,17 @@ DEFAULT_MODEL = "qwen3.8:27b"
 SKIP_MARKER = "###SPANISHMOD_SKIP###"
 
 SYSTEM_PROMPT = (
-    "You are a professional translator for an online strategy game chat. "
-    "Translate the user's message into the target language. "
-    "Keep the tone casual and keep it short. "
+    "You are a translator between two DIFFERENT languages (Spanish and English) "
+    "for an online strategy game chat. "
+    "Translate the user's message into the target language ONLY if it is "
+    "written in the OTHER language. Keep the tone casual and keep it short. "
     "If the message is a single word, give its most common standalone meaning. "
-    "If the message is NOT translatable into the target language (it is "
-    "already written in that language, or is gibberish / too ambiguous to "
-    "translate meaningfully), output exactly the single word SKIP on its own "
-    "line and nothing else. "
+    "CRITICAL: if the message is already written in the target language "
+    "(even if it has typos, is informal, or has slightly wrong grammar), "
+    "do NOT correct it, rephrase it, or 'improve' it - just output the single "
+    "word SKIP on its own line and nothing else. "
+    "Also output SKIP if the message is gibberish or too ambiguous to "
+    "translate meaningfully. "
     "Otherwise output ONLY the translation, on a single line. "
     "No quotes, no explanations, no prefixes, no labels. "
     "Do NOT reason, do NOT think out loud, do NOT repeat the translation, "
@@ -188,7 +191,12 @@ def _looks_spanish(text):
 
 
 def _is_skip(result, source):
-    """True when the model declined / produced nothing usable to translate."""
+    """True when the model declined / produced nothing usable to translate.
+
+    Covers: empty, the literal SKIP token, an identical echo, and a refusal.
+    'Correcting' an already-English phrase (e.g. 'i belive' -> 'I believe') is
+    handled at the prompt level - the strict prompt makes the model output SKIP
+    for such input instead of a correction."""
     if not result:
         return True
     r = result.strip()
@@ -197,7 +205,7 @@ def _is_skip(result, source):
     # "Translation" identical to the source means it wasn't translated.
     if norm(r) == norm(source):
         return True
-    return False
+    return _is_refusal(source, r)
 
 
 def _is_refusal(source, target):
