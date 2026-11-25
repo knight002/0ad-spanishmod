@@ -135,7 +135,10 @@ class ChatMessageFormatPlayer
 				const key = g_SpanishTranslator.norm(msg.text);
 				const translation = g_SpanishTranslator.lookup("es_en", key);
 				if (translation && !g_SpanishTranslator.isSkip(translation))
-					displayText = "(EN) " + translation + " (ES) " + msg.text;
+					// formatBidir collapses to the single phrase when the model
+					// returned the source verbatim (e.g. an English line), so we
+					// don't show "(EN) foo (ES) foo".
+					displayText = g_SpanishTranslator.formatBidir("es_en", translation, msg.text);
 				else if (!translation)
 				{
 					g_SpanishTranslator.queue("es_en", msg.text);

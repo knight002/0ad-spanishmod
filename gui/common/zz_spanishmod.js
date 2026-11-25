@@ -40,6 +40,28 @@ class SpanishTranslator {
 		return value === SpanishTranslator.SKIP;
 	}
 
+	// True when two phrases are effectively the same text (ignoring case and
+	// surrounding punctuation/whitespace). Used to avoid the useless
+	// "(EN) foo (ES) foo" display when the LLM returned the source verbatim.
+	isSamePhrase(a, b) {
+		if (!a || !b) return false;
+		const clean = (s) => String(s).toLowerCase().replace(/^[.,!?;:¿¡\s]+|[.,!?;:¿¡\s]+$/g, "");
+		return clean(a) === clean(b);
+	}
+
+	// Display form for a translated incoming line.
+	//   Normal:   "(EN) <english> (ES) <spanish>"  (dir es_en)
+	//   Verbatim: just "<spanish>"                  (when the model returned
+	//             the source unchanged - no point showing the same phrase
+	//             under both labels)
+	formatBidir(dir, translation, original) {
+		if (this.isSamePhrase(translation, original))
+			return String(original);
+		const tr = dir === "es_en" ? "(EN) " : "(ES) ";
+		const src = dir === "es_en" ? "(ES) " : "(EN) ";
+		return tr + translation + " " + src + original;
+	}
+
 	isEnabled() {
 		try {
 			return Engine.ConfigDB_GetValue("user", "spanishmod.translate.incoming") !== "false";
@@ -160,21 +182,17 @@ class SpanishTranslator {
 	resolvePending(p, translation) {
 		const idx = this.pending.indexOf(p);
 		if (idx >= 0) this.pending.splice(idx, 1);
-		if (this.isSkip(translation))
-			return; // leave the original line as-is
+		if (this.isSkip(translation) || this.isSamePhrase(translation, p.text))
+			return; // not translatable, or verbatim - leave the original line as-is
 		if (p.render) {
-			const out = p.dir === "es_en" ? "(EN) " : "(ES) ";
-			const orig = p.dir === "es_en" ? "(ES) " : "(EN) ";
 			const esc = (typeof escapeText === "function") ? escapeText(p.text) : p.text;
-			p.render(out + translation + " " + orig + esc);
+			p.render(this.formatBidir(p.dir, translation, esc));
 			return;
 		}
 		if (p.line) {
-			const out = p.dir === "es_en" ? "(EN) " : "(ES) ";
-			const orig = p.dir === "es_en" ? "(ES) " : "(EN) ";
 			const esc = (typeof escapeText === "function") ? escapeText(p.text) : p.text;
 			const prefix = p.context ? "(" + p.context + ") " : "";
-			p.line.text = prefix + p.userTag + " " + out + translation + " " + orig + esc;
+			p.line.text = prefix + p.userTag + " " + this.formatBidir(p.dir, translation, esc);
 			if (typeof g_Chat !== "undefined" && g_Chat && g_Chat.ChatOverlay)
 				g_Chat.ChatOverlay.displayChatMessages();
 		}
@@ -388,8 +406,11 @@ function spanishmodSessionTr(text, command) {
 			const key = t.norm(text);
 			const tr = t.lookup("es_en", key);
 			const panel = this.chatMessagesPanel;
-			if (tr && !t.isSkip(tr))
-				panel.addText("(EN) " + tr + " (ES) " + text);
+			const esc = (typeof escapeText === "function") ? escapeText(text) : text;
+			if (tr && !t.isSkip(tr)) {
+				// Same phrase under both labels is noise; collapse to one.
+				panel.addText(t.isSamePhrase(tr, text) ? esc : "(EN) " + tr + " (ES) " + esc);
+			}
 			else if (!tr)
 				t.queue("es_en", text, (line) => panel.addText(line));
 			// tr === SKIP: already known to be untranslatable; leave as-is.
