@@ -67,7 +67,7 @@ esac
 
 echo "spanishmod translation service"
 echo "  moddata : $MODDATA"
-echo "  ollama  : ${OLLAMA_URL:-http://192.168.0.74:11434} (model ${OLLAMA_MODEL:-qwen3.5:4b})"
+echo "  ollama  : ${OLLAMA_URL:-http://192.168.0.74:11434} (model ${OLLAMA_MODEL:-qwen3.8:27b})"
 
 if ! check_ollama; then
     echo "warning: cannot reach Ollama at ${OLLAMA_URL:-http://192.168.0.74:11434} - cached phrases still work"

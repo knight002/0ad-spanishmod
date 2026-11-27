@@ -5,6 +5,6 @@
   "description": "Translates Spanish<->English chat using a local Ollama service (qwen3.8:27b). The LLM decides what is translatable; /tr sends English as Spanish.",
   "dependencies": ["0ad>=0.28.0"],
   "ignoreInCompatibilityChecks": true,
-  "url": "",
+  "url": "https://github.com/knight002/0ad-spanishmod",
   "license": "MIT"
 }

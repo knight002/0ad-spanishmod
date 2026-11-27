@@ -1,5 +1,7 @@
 # spanishmod - Spanish ↔ English Chat Translator for 0 A.D.
 
+**Repository:** <https://github.com/knight002/0ad-spanishmod>
+
 Bidirectional Spanish/English chat translation for 0 A.D. 0.28, powered by a
 local [Ollama](https://ollama.com) model. Works both **in-game** and in the
 **Match Set-up / ready room**. Other players' chat is auto-translated when it's
@@ -46,7 +48,19 @@ ollama pull qwen3.8:27b
 
 ## Installation
 
-Copy the `spanishmod` folder into your 0 A.D. mods directory:
+**Option 1: Clone with Git (recommended)**
+
+```bash
+git clone https://github.com/knight002/0ad-spanishmod.git <your 0 A.D. mods dir>/spanishmod
+```
+
+**Option 2: Download the latest release/zip**
+
+```bash
+# e.g. https://github.com/knight002/0ad-spanishmod/archive/refs/heads/main.zip
+```
+
+**Option 3: Copy the folder manually** into your 0 A.D. mods directory:
 
 - **Linux (native):** `~/.local/share/0ad/mods/spanishmod`
   (or `~/.config/0ad/mods/spanishmod`)
