@@ -160,6 +160,11 @@ second for new ones).
 - **Cache not updating** - confirm the service and the game share the same
   `moddata/spanishmod` directory (see path note above).
 - **A Spanish line isn't translated** - the model may have `SKIP`ed it. The
-  service logs each decision to `<moddata>/service.log`; re-queue the phrase
-  and it will be re-decided. If it keeps `SKIP`-ing, a stronger model
-  (`OLLAMA_MODEL=…`) tends to classify it correctly.
+   service logs each decision to `<moddata>/service.log`; re-queue the phrase
+   and it will be re-decided. If it keeps `SKIP`-ing, a stronger model
+   (`OLLAMA_MODEL=…`) tends to classify it correctly.
+
+## 0 A.D. upstream
+
+This mod is built for 0 A.D. 0.28. The upstream engine repository is at
+<https://gitea.wildfiregames.com/0ad/0ad>.
