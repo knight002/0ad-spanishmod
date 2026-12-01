@@ -145,7 +145,8 @@ second for new ones).
 | File | Purpose |
 |---|---|
 | `gui/common/zz_spanishmod.js` | Shared `SpanishTranslator`, `/tr` core + wiring (session *and* ready room), poll loop. Named `zz_…` so it loads **after** `timer.js` (which defines `setTimeout`) in 0 A.D.'s alphabetical `gui/common/` load order. |
-| `gui/session/chat/ChatMessageFormatPlayer.js` | In-game incoming hook (formats Spanish lines, attaches pending updates). |
+| `gui/session/chat/ChatMessageFormatPlayer.js` | In-game incoming hook (formats Spanish lines, keeps the on-screen line *and* the scrollable chat window in sync, attaches pending updates). |
+| `gui/gamesetup/.../Panels/Chat/ChatMessages/ClientChat.js` | Ready-room (Match Set-up) incoming hook. Overrides the base file so the constructor binds our translated handler — the base binds `onClientChat` at construction, so a runtime patch would never take effect. |
 | `translate_service.py` | Local Ollama translation service (queue watcher). |
 | `seed_cache.py` | One-time cache seeder. |
 | `run-translator.sh` | Launcher (foreground / daemon / stop / seed). |

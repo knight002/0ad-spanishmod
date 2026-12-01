@@ -10,8 +10,9 @@
  *   - feedback uses addChatMessage (session) or the chatText panel (ready room)
  *   - /tr is registered as a network command (ready room + session send path)
  *     AND a session chat submit handler (so it can carry the selected addressee)
- *   - incoming ready-room Spanish is translated by patching ClientChat;
- *     incoming in-game Spanish is translated in ChatMessageFormatPlayer
+ *   - incoming ready-room Spanish is translated by overriding the ClientChat
+ *     file (gui/gamesetup/.../ChatMessages/ClientChat.js);
+ *   - incoming in-game Spanish is translated in ChatMessageFormatPlayer
  *
  * The cache + queue live in moddata/spanishmod/ and are served by
  * translate_service.py (see README). The game JS has no network access; it
@@ -372,7 +373,7 @@ function spanishmodSessionTr(text, command) {
 // defined by timer.js (which sorts AFTER "spanishmod.js"). So this file MUST be
 // named so it loads after timer.js (see "zz_spanishmod.js") OR, as a backstop,
 // the synchronous hooks below must never depend on setTimeout. The registration
-// of /tr and the incoming-chat patch are pure synchronous work, so run them
+// of /tr and the incoming-chat hook are pure synchronous work, so run them
 // FIRST, unconditionally; only the retry loop / poller need a timer, and those
 // are guarded so a missing setTimeout can't abort the core wiring.
 (function spanishmodWire() {
@@ -389,51 +390,12 @@ function spanishmodSessionTr(text, command) {
 		}
 	};
 
-	// Ready-room incoming Spanish: patch ClientChat.onClientChat so a Spanish
-	// line is followed by its English translation (or the English original for
-	// my own /tr sends). No-op on the session (the class does not exist there).
-	const wireReadyRoomIncoming = () => {
-		if (typeof ChatMessageEvents === "undefined" || !ChatMessageEvents ||
-		    !ChatMessageEvents.ClientChat || ChatMessageEvents.ClientChat._spanishPatched)
-			return;
-		const Base = ChatMessageEvents.ClientChat;
-		const orig = Base.prototype.onClientChat;
-		Base.prototype.onClientChat = function (message) {
-			const text = message && message.text;
-			const t = g_SpanishTranslator;
-			orig.call(this, message);
-			if (!text)
-				return;
-			// My own /tr sends: annotate with the English I typed.
-			const mine = t.outgoing[t.norm(text)];
-			if (mine) {
-				this.chatMessagesPanel.addText("(EN) " + mine);
-				return;
-			}
-			// Don't translate my own plain messages - only other players'.
-			let myGUID = null;
-			try { myGUID = Engine.GetPlayerGUID(); } catch (e) {}
-			if (myGUID && message.guid == myGUID)
-				return;
-			if (!t.isEnabled())
-				return;
-			// Let the service decide (translate or SKIP) - no local heuristic.
-			t.reloadCache();
-			const key = t.norm(text);
-			const tr = t.lookup("es_en", key);
-			const panel = this.chatMessagesPanel;
-			const esc = (typeof escapeText === "function") ? escapeText(text) : text;
-			if (tr && !t.isSkip(tr)) {
-				// Same phrase under both labels is noise; collapse to one.
-				panel.addText(t.isSamePhrase(tr, text) ? esc : "(EN) " + tr + " (ES) " + esc);
-			}
-			else if (!tr)
-				t.queue("es_en", text, (line) => panel.addText(line));
-			// tr === SKIP: already known to be untranslatable; leave as-is.
-		};
-		Base._spanishPatched = true;
-		print("spanishmod: ready-room incoming translation active");
-	};
+	// NOTE: ready-room INCOMING translation is NOT wired here. The base
+	// ClientChat class binds this.onClientChat at construction time, so a
+	// runtime prototype patch (applied after the fact) is never seen by the
+	// already-bound net handler. Instead we override the file itself -
+	// gui/gamesetup/.../ChatMessages/ClientChat.js - so the constructor binds
+	// our translated onClientChat directly (same pattern as the in-game hook).
 
 	// Session: register a chat submit handler so /tr can send to the selected
 	// addressee. unshift so it runs before executeNetworkCommand/submitChat.
@@ -450,7 +412,6 @@ function spanishmodSessionTr(text, command) {
 
 	// Synchronous wiring: do it NOW (no timer required) so it always runs.
 	wireNetCommand();
-	wireReadyRoomIncoming();
 	wireSessionSubmitHandler();
 
 	// Best-effort on-disk status so we can confirm, after a test, which hooks
@@ -459,7 +420,7 @@ function spanishmodSessionTr(text, command) {
 		try {
 			const st = {
 				"netCommand": (typeof g_NetworkCommands !== "undefined" && g_NetworkCommands && !!g_NetworkCommands["/tr"]),
-				"readyRoomIncoming": (typeof ChatMessageEvents !== "undefined" && !!ChatMessageEvents && !!ChatMessageEvents.ClientChat && !!ChatMessageEvents.ClientChat._spanishPatched),
+				"readyRoomIncoming": (typeof ChatMessageEvents !== "undefined" && !!ChatMessageEvents && !!ChatMessageEvents.ClientChat && typeof ChatMessageEvents.ClientChat.prototype.addPlayerLine === "function"),
 				"sessionSubmitHandler": (typeof g_Chat !== "undefined" && !!g_Chat && !!g_Chat.ChatInput && !!g_Chat.ChatInput.chatSubmitHandlers && g_Chat.ChatInput.chatSubmitHandlers.indexOf(spanishmodSessionTr) !== -1),
 				"hasSetTimeout": (typeof setTimeout === "function"),
 				"time": Date.now()
@@ -488,7 +449,6 @@ function spanishmodSessionTr(text, command) {
 		const tick = () => {
 			wireNetCommand();
 			wireSessionSubmitHandler();
-			wireReadyRoomIncoming();
 			writeStatus();
 			if (attempts-- > 0)
 				setTimeout(tick, 500);
