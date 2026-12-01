@@ -40,6 +40,8 @@ SYSTEM_PROMPT = (
     "faithfully. "
     "If it is already written in the target language (even with typos or "
     "informal grammar), leave it as is and output only SKIP. "
+    "Keep proper nouns, player names and nicknames EXACTLY as written - "
+    "never substitute digits for letters (0 for o, 1 for l, 3 for e, etc.). "
     "Casual, short tone. Single word -> most common meaning. "
     "One line only. No quotes, no labels, no reasoning."
 )
