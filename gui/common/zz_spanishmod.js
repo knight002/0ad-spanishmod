@@ -103,6 +103,50 @@ class SpanishTranslator {
 		return bucket[key];
 	}
 
+	// SHARED decision for an INCOMING chat line, used by BOTH the in-game hook
+	// (gui/session/chat/ChatMessageFormatPlayer.js) and the ready-room hook
+	// (gui/gamesetup/.../ChatMessages/ClientChat.js). Returns:
+	//   { "display": <line body to show now, NOT escaped>,
+	//     "pending": <bool - true when a fresh phrase was not cached and the
+	//                 translation will arrive later> }
+	// The caller escapes "display" at ITS OWN point (in-game escapes once before
+	// the overlay; the ready room escapes once before addText) and, if "pending",
+	// queues the phrase and wires its page-specific later update (append in the
+	// ready room, in-place line update in-game).
+	// Rules (no local language heuristic - the service decides translate/SKIP):
+	//   my own line            -> annotate /tr sends with the English I typed,
+	//                             else show as-is (never translate my own text)
+	//   translation disabled   -> show as-is
+	//   other player, cached   -> translation (collapsed if verbatim)
+	//   other player, not yet  -> show as-is, pending (queue)
+	//   other player, SKIP     -> show as-is (already the target language /
+	//                             gibberish; the SKIP is cached so it's a no-op)
+	incomingLine(text, guid, dir) {
+		dir = dir || "es_en";
+		let myGUID = null;
+		try { myGUID = Engine.GetPlayerGUID(); } catch (e) {}
+		const isOwn = (guid === "local") || (myGUID != null && guid == myGUID);
+		if (isOwn) {
+			const mine = this.outgoing[this.norm(text)];
+			return mine ? { "display": text + " (EN) " + mine, "pending": false }
+			            : { "display": text, "pending": false };
+		}
+		if (!this.isEnabled())
+			return { "display": text, "pending": false };
+		// Let the service decide (translate or SKIP) - no local heuristic.
+		this.reloadCache();
+		const key = this.norm(text);
+		const tr = this.lookup(dir, key);
+		if (tr && !this.isSkip(tr))
+			// formatBidir collapses to the plain phrase when the model returned
+			// the source verbatim (no "(EN) foo (ES) foo" noise).
+			return { "display": this.formatBidir(dir, tr, text), "pending": false };
+		if (!tr)
+			return { "display": text, "pending": true }; // show original; queue later
+		// tr === SKIP: already known to be untranslatable; leave as-is.
+		return { "display": text, "pending": false };
+	}
+
 	// Common Spanish words (accents stripped) that essentially never appear in
 	// an English sentence. Used to detect unaccented Spanish chat lines.
 	// Kept to words with no common English meaning so short English chat

@@ -44,45 +44,24 @@ ChatMessageEvents.ClientChat = class
 		const t = (typeof g_SpanishTranslator !== "undefined") ? g_SpanishTranslator : null;
 		const esc = (typeof escapeText === "function") ? escapeText(text) : (text || "");
 
-		// SPANISH TRANSLATOR
+		// SPANISH TRANSLATOR: decide how to display an incoming line using the
+		// SHARED logic in g_SpanishTranslator.incomingLine (also used by the
+		// in-game hook), so both pages behave identically. If the shared core is
+		// absent (stale hot-reload) or the decision is "show as-is", we just
+		// render the original line below.
+		let body = esc;
 		if (t && text)
 		{
-			// My own /tr sends: annotate with the English I typed.
-			const mine = t.outgoing[t.norm(text)];
-			if (mine)
-			{
-				this.addPlayerLine(message, esc + " (EN) " + mine);
-				return;
-			}
-			// Don't translate my own plain messages - only other players'.
-			let myGUID = null;
-			try { myGUID = Engine.GetPlayerGUID(); } catch (e) {}
-			if (!(myGUID && message.guid == myGUID) && t.isEnabled())
-			{
-				// Let the service decide (translate or SKIP) - no local heuristic.
-				t.reloadCache();
-				const key = t.norm(text);
-				const tr = t.lookup("es_en", key);
-				if (tr && !t.isSkip(tr))
-				{
-					// Same phrase under both labels is noise; collapse to one.
-					this.addPlayerLine(message,
-						t.isSamePhrase(tr, text) ? esc : "(EN) " + tr + " (ES) " + esc);
-					return;
-				}
-				if (!tr)
-					// Not cached yet: show the original, then append the
-					// translation when the service produces it.
-					t.queue("es_en", text, (line) => this.chatMessagesPanel.addText(line));
-			}
-			// tr === SKIP: already known to be untranslatable; fall through and
-			// show the original line.
+			const res = t.incomingLine(text, message.guid, "es_en");
+			body = (typeof escapeText === "function") ? escapeText(res.display) : res.display;
+			if (res.pending)
+				// Not cached yet: show the original now, then append the
+				// translation as its own line when the service produces it.
+				t.queue("es_en", text, (line) => this.chatMessagesPanel.addText(line));
 		}
 		// END SPANISH TRANSLATOR
 
-		// Fallback path (shared core absent, or a line we leave untouched):
-		// format exactly like the base handler.
-		this.addPlayerLine(message, esc);
+		this.addPlayerLine(message, body);
 	}
 
 	// The base handler formats "<username> <message>". Kept here so the

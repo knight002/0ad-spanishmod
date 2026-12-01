@@ -105,47 +105,23 @@ class ChatMessageFormatPlayer
 		}
 		else
 		{
-		// SPANISH TRANSLATOR: translate incoming Spanish (cache-first, queue on miss)
-		// Guard: in a stale hot-reload the gui/common/zz_spanishmod.js file may not
-		// have been loaded into this page scope; if so, just show the raw line
-		// instead of throwing. A full game restart always loads it.
+		// SPANISH TRANSLATOR: decide how to display an incoming line using the
+		// SHARED logic in g_SpanishTranslator.incomingLine (also used by the
+		// ready-room hook), so both pages behave identically. Guard: in a stale
+		// hot-reload the shared gui/common file may be absent from this scope;
+		// if so just show the raw line instead of throwing (a full restart loads
+		// it). The decision is {display, pending}: we escape "display" here, and
+		// if "pending" we queue the phrase so the line is updated in place once
+		// the translation lands (see the attach block below).
 		let displayText = msg.text;
 		if (typeof g_SpanishTranslator !== "undefined" && g_SpanishTranslator)
 		{
-			// Refresh the cache once per message (event-driven, cheap, and always
-			// reflects the latest output of the local service). The service writes
-			// atomically, so this read can never see a partial file.
-			g_SpanishTranslator.reloadCache();
-			const isLocal = (msg.guid == Engine.GetPlayerGUID()) || (msg.guid == "local");
-			if (isLocal)
+			const res = g_SpanishTranslator.incomingLine(msg.text, msg.guid, "es_en");
+			displayText = res.display;
+			if (res.pending)
 			{
-				// My own outgoing (e.g. sent via /tr): annotate with the English
-				// I typed, e.g. "que pasa (EN) what's up".
-				const okey = g_SpanishTranslator.norm(msg.text);
-				const english = g_SpanishTranslator.outgoing[okey];
-				if (english)
-					displayText = msg.text + " (EN) " + english;
-			}
-			else if (g_SpanishTranslator.isEnabled())
-			{
-				// Everyone else's line: let the service decide. No local
-				// language heuristic - the LLM translates it if it's
-				// translatable, or marks it SKIP (in which case we leave the
-				// line alone).
-				const key = g_SpanishTranslator.norm(msg.text);
-				const translation = g_SpanishTranslator.lookup("es_en", key);
-				if (translation && !g_SpanishTranslator.isSkip(translation))
-					// formatBidir collapses to the single phrase when the model
-					// returned the source verbatim (e.g. an English line), so we
-					// don't show "(EN) foo (ES) foo".
-					displayText = g_SpanishTranslator.formatBidir("es_en", translation, msg.text);
-				else if (!translation)
-				{
-					g_SpanishTranslator.queue("es_en", msg.text);
-					pendingKey = key;
-				}
-				// translation === SKIP: already known to be untranslatable,
-				// show the original line as-is.
+				g_SpanishTranslator.queue("es_en", msg.text);
+				pendingKey = g_SpanishTranslator.norm(msg.text);
 			}
 		}
 		// END SPANISH TRANSLATOR
