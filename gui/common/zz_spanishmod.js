@@ -123,28 +123,38 @@ class SpanishTranslator {
 	//                             gibberish; the SKIP is cached so it's a no-op)
 	incomingLine(text, guid, dir) {
 		dir = dir || "es_en";
-		let myGUID = null;
-		try { myGUID = Engine.GetPlayerGUID(); } catch (e) {}
-		const isOwn = (guid === "local") || (myGUID != null && guid == myGUID);
-		if (isOwn) {
-			const mine = this.outgoing[this.norm(text)];
-			return mine ? { "display": text + " (EN) " + mine, "pending": false }
-			            : { "display": text, "pending": false };
-		}
-		if (!this.isEnabled())
+		// CRASH-SAFETY: this is called from inside the chat handler (onClientChat
+		// / parse). If ANYTHING here throws - e.g. the engine fails to parse a
+		// too-large dictionary.json - we must NOT let the exception escape into
+		// the game's chat rendering (that took down the ready-room chat). So the
+		// whole decision degrades to "show the original line" on any error.
+		try {
+			let myGUID = null;
+			try { myGUID = Engine.GetPlayerGUID(); } catch (e) {}
+			const isOwn = (guid === "local") || (myGUID != null && guid == myGUID);
+			if (isOwn) {
+				const mine = this.outgoing[this.norm(text)];
+				return mine ? { "display": text + " (EN) " + mine, "pending": false }
+				            : { "display": text, "pending": false };
+			}
+			if (!this.isEnabled())
+				return { "display": text, "pending": false };
+			// Let the service decide (translate or SKIP) - no local heuristic.
+			this.reloadCache();
+			const key = this.norm(text);
+			const tr = this.lookup(dir, key);
+			if (tr && !this.isSkip(tr))
+				// formatBidir collapses to the plain phrase when the model
+				// returned the source verbatim (no "(EN) foo (ES) foo" noise).
+				return { "display": this.formatBidir(dir, tr, text), "pending": false };
+			if (!tr)
+				return { "display": text, "pending": true }; // show original; queue later
+			// tr === SKIP: already known to be untranslatable; leave as-is.
 			return { "display": text, "pending": false };
-		// Let the service decide (translate or SKIP) - no local heuristic.
-		this.reloadCache();
-		const key = this.norm(text);
-		const tr = this.lookup(dir, key);
-		if (tr && !this.isSkip(tr))
-			// formatBidir collapses to the plain phrase when the model returned
-			// the source verbatim (no "(EN) foo (ES) foo" noise).
-			return { "display": this.formatBidir(dir, tr, text), "pending": false };
-		if (!tr)
-			return { "display": text, "pending": true }; // show original; queue later
-		// tr === SKIP: already known to be untranslatable; leave as-is.
-		return { "display": text, "pending": false };
+		} catch (e) {
+			// Never let a translation failure break the chat UI.
+			return { "display": text, "pending": false };
+		}
 	}
 
 	// Common Spanish words (accents stripped) that essentially never appear in

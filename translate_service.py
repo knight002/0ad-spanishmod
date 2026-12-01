@@ -111,7 +111,62 @@ def load_cache(path):
 
 
 def save_cache(path, cache):
-    atomic_write_json(path, cache)
+    atomic_write_json(path, prune_cache(cache))
+
+
+# Byte cap on dictionary.json. The engine's JSON reader once failed on a
+# ~145 KB file (2686 entries, 1905 of them low-value SKIP markers) and that
+# error escaped into the chat handler and broke chat. 48 KB is well under the
+# size that broke the reader and comfortably fits all real translations.
+MAX_CACHE_BYTES = 48 * 1024
+
+
+def _size_bytes(cache):
+    return len(json.dumps(cache, indent=2, ensure_ascii=True).encode("ascii"))
+
+
+def _drop_all_skip(section):
+    """Remove every SKIP marker from section."""
+    for k in [k for k, v in section.items() if v == SKIP_MARKER]:
+        del section[k]
+
+
+def _drop_oldest(section, count):
+    for _ in range(count):
+        if not section:
+            break
+        del section[next(iter(section))]
+
+
+def prune_cache(cache):
+    """Bound dictionary.json so the engine can always read it.
+
+    Strategy (SKIP markers are the bulk of the bloat and the lowest value -
+    they just mean "don't translate this", and the model re-decides them in
+    ~0.1 s if ever needed again):
+      1. Drop ALL SKIP markers.
+      2. If the file is still over the byte cap, drop the OLDEST real
+         translations (insertion order = LRU proxy) until it fits.
+
+    The file is written atomically (temp + rename) so the game never sees a
+    partial one.
+    """
+    # Step 1: drop all SKIP markers (the main source of bloat).
+    for direction in ("es_en", "en_es"):
+        section = cache.get(direction)
+        if isinstance(section, dict):
+            _drop_all_skip(section)
+    # Step 2: if still too big, drop oldest real translations.
+    while _size_bytes(cache) > MAX_CACHE_BYTES:
+        evicted = False
+        for direction in ("es_en", "en_es"):
+            section = cache.get(direction)
+            if isinstance(section, dict) and section:
+                _drop_oldest(section, 1)
+                evicted = True
+        if not evicted:
+            break  # nothing left to drop
+    return cache
 
 
 def _sanitize(content):
