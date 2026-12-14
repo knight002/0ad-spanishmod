@@ -83,13 +83,19 @@ ChatMessageEvents.ClientChat = class
 		let color = "white";
 		if (playerID > 0)
 		{
-			color = g_GameSettings.playerColor.values[playerID - 1];
-
-			// Enlighten playercolor to improve readability
-			const [h, s, l] = rgbToHsl(color.r, color.g, color.b);
-			const [r, g, b] = hslToRgb(h, s, Math.max(0.6, l));
-
-			color = rgbToGuiColor({ "r": r, "g": g, "b": b });
+			// g_GameSettings may not be initialized yet when the first ready-room
+			// chat message arrives; guard against undefined so the crash doesn't
+			// take down the whole chat handler.
+			try {
+				const raw = g_GameSettings.playerColor.values[playerID - 1];
+				if (raw && raw.r !== undefined)
+				{
+					// Enlighten playercolor to improve readability
+					const [h, s, l] = rgbToHsl(raw.r, raw.g, raw.b);
+					const [r, g, b] = hslToRgb(h, s, Math.max(0.6, l));
+					color = rgbToGuiColor({ "r": r, "g": g, "b": b });
+				}
+			} catch (e) {}
 		}
 
 		return coloredText(username, color);
