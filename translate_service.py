@@ -116,21 +116,21 @@ def save_cache(path, cache):
     atomic_write_json(path, prune_cache(cache))
 
 
-# Byte cap on dictionary.json. The engine's JSON reader once failed on a
-# ~145 KB file (2686 entries, 1905 of them low-value SKIP markers) and that
-# error escaped into the chat handler and broke chat. 48 KB is well under the
-# size that broke the reader and comfortably fits all real translations.
-MAX_CACHE_BYTES = 48 * 1024
+# Per-direction budgets for dictionary.json. The engine's JSON reader once
+# failed on a ~145 KB file and that error escaped into the chat handler, so the
+# cache must stay small. Budgets are PER DIRECTION so a flood of incoming chat
+# (es_en) can never drain the /tr cache (en_es) - an earlier global byte cap
+# did exactly that and emptied en_es to 0.
+#
+# SKIP markers are KEPT (capped): they are what stops a phrase like "gg"/"xd"
+# from being re-inferred every time it appears in chat. Dropping them all (as
+# an earlier version did) caused exactly that re-inference churn.
+MAX_ENTRIES_PER_DIR = 400        # entry backstop per direction
+MAX_BYTES_PER_DIR   = 20 * 1024  # byte budget per direction (~40 KB total)
 
 
-def _size_bytes(cache):
-    return len(json.dumps(cache, indent=2, ensure_ascii=True).encode("ascii"))
-
-
-def _drop_all_skip(section):
-    """Remove every SKIP marker from section."""
-    for k in [k for k, v in section.items() if v == SKIP_MARKER]:
-        del section[k]
+def _section_bytes(section):
+    return len(json.dumps(section, indent=2, ensure_ascii=True).encode("ascii"))
 
 
 def _drop_oldest(section, count):
@@ -141,33 +141,29 @@ def _drop_oldest(section, count):
 
 
 def prune_cache(cache):
-    """Bound dictionary.json so the engine can always read it.
+    """Bound dictionary.json per direction so the engine can always read it.
 
-    Strategy (SKIP markers are the bulk of the bloat and the lowest value -
-    they just mean "don't translate this", and the model re-decides them in
-    ~0.1 s if ever needed again):
-      1. Drop ALL SKIP markers.
-      2. If the file is still over the byte cap, drop the OLDEST real
-         translations (insertion order = LRU proxy) until it fits.
+    Eviction is PURE LRU: oldest entries first (dict insertion order), regardless
+    of type. Do NOT preferentially drop SKIP markers here - an earlier version did
+    that and it ate freshly-added SKIP markers (the only SKIP in the section was
+    the new one), so every SKIP-able phrase ("gg", "xd") was re-inferred on every
+    appearance. With pure LRU, new entries (SKIP or real) always survive and old
+    ones age out. Each direction has its own budget, so one direction flooding
+    cannot empty the other.
 
     The file is written atomically (temp + rename) so the game never sees a
     partial one.
     """
-    # Step 1: drop all SKIP markers (the main source of bloat).
     for direction in ("es_en", "en_es"):
         section = cache.get(direction)
-        if isinstance(section, dict):
-            _drop_all_skip(section)
-    # Step 2: if still too big, drop oldest real translations.
-    while _size_bytes(cache) > MAX_CACHE_BYTES:
-        evicted = False
-        for direction in ("es_en", "en_es"):
-            section = cache.get(direction)
-            if isinstance(section, dict) and section:
-                _drop_oldest(section, 1)
-                evicted = True
-        if not evicted:
-            break  # nothing left to drop
+        if not isinstance(section, dict):
+            continue
+        # Entry backstop: drop the oldest until within the cap.
+        if len(section) > MAX_ENTRIES_PER_DIR:
+            _drop_oldest(section, len(section) - MAX_ENTRIES_PER_DIR)
+        # Byte budget: drop the oldest until it fits.
+        while section and _section_bytes(section) > MAX_BYTES_PER_DIR:
+            _drop_oldest(section, 1)
     return cache
 
 
