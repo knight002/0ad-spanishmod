@@ -24,6 +24,14 @@ class SpanishTranslator {
 		this.cache = { "es_en": {}, "en_es": {} };
 		this.pending = [];
 		this.queueSeq = 0;
+		// Session-lifetime dedupe: keys already written to the queue this page
+		// load. queue() only dedupes against `pending` (entries expire after 15s)
+		// and the engine cache (whose parse can fail while the service rewrites
+		// the file), so without this the same phrase gets re-queued over and over
+		// ("d" x9, "lol" x9 in one session), wasting inference on every queue
+		// file the service processes. With it, each phrase is queued at most once
+		// per session regardless of cache state.
+		this.queuedKeys = {};
 		// norm(spanish I sent via /tr) -> original english, so my own outgoing
 		// lines can show "que pasa (EN) what's up".
 		this.outgoing = {};
@@ -216,8 +224,13 @@ class SpanishTranslator {
 		const key = this.norm(text);
 		if (!key) return;
 		if (this.lookup(dir, key)) return;
-		for (const p of this.pending)
-			if (p.dir === dir && p.key === key) return;
+		// Session-lifetime dedupe: never write a second queue file for a phrase
+		// already queued this page load, even if its pending entry expired or
+		// the engine's cache read failed (the service caches the result from the
+		// first queue file; later occurrences hit the cache via lookup()).
+		const dedupeKey = dir + "|" + key;
+		if (this.queuedKeys[dedupeKey]) return;
+		this.queuedKeys[dedupeKey] = true;
 		this.queueSeq++;
 		const id = this.queueSeq + "-" + Date.now();
 		try {

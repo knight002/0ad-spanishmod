@@ -379,64 +379,87 @@ def main():
         except Exception:
             names = []
 
-        for name in names:
-            req_path = os.path.join(base, name)
-            req = read_json(req_path, None)
-            if not isinstance(req, dict) or not req.get("text"):
-                os.replace(req_path, req_path + ".bad")
-                continue
-
-            direction = req.get("dir", "es_en")
-            text = req["text"]
-            key = norm(text)
-            target_lang = "English" if direction == "es_en" else "Spanish"
-
+        if names:
+            # Batch the cache I/O: load the cache ONCE per poll cycle, process
+            # every queue file against that single in-memory cache, then save ONCE
+            # (atomically) at the end. The old per-file load+save rewrote the whole
+            # dictionary once per queued phrase (~1000 rewrites during a backlog
+            # burst), and the game's JSON reader intermittently fails to parse
+            # dictionary.json WHILE it is being rewritten - which emptied the
+            # game-side cache and made it re-queue everything. Fewer writes =
+            # smaller race window and a much faster backlog drain.
             cache = load_cache(cache_file)
-            if key and key in cache[direction]:
-                # Already resolved (a real translation, or a cached SKIP);
-                # drop the request either way.
-                os.remove(req_path)
-                continue
+            dirty = False
+            done = []
 
-            if not key:
-                os.remove(req_path)
-                continue
+            for name in names:
+                req_path = os.path.join(base, name)
+                req = read_json(req_path, None)
+                if not isinstance(req, dict) or not req.get("text"):
+                    os.replace(req_path, req_path + ".bad")
+                    continue
 
-            # Ask the LLM (it may return a translation or SKIP).
-            translation = ""
-            try:
-                translation = call_ollama(args.ollama, args.model, text, target_lang)
-            except Exception as e:
-                print("translate failed for %r: %s" % (text[:40], e))
-                # Leave the request in place; retry next loop.
-                continue
+                direction = req.get("dir", "es_en")
+                text = req["text"]
+                key = norm(text)
+                target_lang = "English" if direction == "es_en" else "Spanish"
 
-            # The model declined. If the phrase actually looks Spanish, force
-            # one explicit retry - the model sometimes wrongly SKIPs real
-            # Spanish. Only trust a SKIP when the text isn't Spanish.
-            if _is_skip(translation, text) and _looks_spanish(text):
+                if not key or key in cache.get(direction, {}):
+                    # Empty after normalization, or ALREADY CACHED (a real
+                    # translation, or a cached SKIP): drop the request without
+                    # any inference. This is the "skip cached, only go for the
+                    # untranslated" behaviour - cached phrases never reach the
+                    # LLM, no matter how many queue files pile up.
+                    done.append(req_path)
+                    continue
+
+                # Ask the LLM (it may return a translation or SKIP).
+                translation = ""
                 try:
-                    translation = call_ollama_forced(args.ollama, args.model, text, target_lang)
+                    translation = call_ollama(args.ollama, args.model, text, target_lang)
                 except Exception as e:
-                    print("forced retry failed for %r: %s" % (text[:40], e))
-                    translation = ""
+                    print("translate failed for %r: %s" % (text[:40], e))
+                    # Leave the request in place; retry next cycle.
+                    continue
 
-            if _is_skip(translation, text) or _is_refusal(text, translation):
-                # Not translatable (already the target language, gibberish, or
-                # a refusal). Cache a SKIP marker so we don't re-ask, and leave
-                # the line unchanged in chat.
-                cache[direction][key] = SKIP_MARKER
-                save_cache(cache_file, cache)
-                print("  [%s] %r -> (skip, cached)" % (direction, text[:40]))
+                # The model declined. If the phrase actually looks Spanish, force
+                # one explicit retry - the model sometimes wrongly SKIPs real
+                # Spanish. Only trust a SKIP when the text isn't Spanish.
+                if _is_skip(translation, text) and _looks_spanish(text):
+                    try:
+                        translation = call_ollama_forced(args.ollama, args.model, text, target_lang)
+                    except Exception as e:
+                        print("forced retry failed for %r: %s" % (text[:40], e))
+                        translation = ""
+
+                if _is_skip(translation, text) or _is_refusal(text, translation):
+                    # Not translatable (already the target language, gibberish, or
+                    # a refusal). Cache a SKIP marker so we don't re-ask, and leave
+                    # the line unchanged in chat.
+                    cache[direction][key] = SKIP_MARKER
+                    dirty = True
+                    print("  [%s] %r -> (skip, cached)" % (direction, text[:40]))
+                    sys.stdout.flush()
+                    done.append(req_path)
+                    continue
+
+                cache[direction][key] = translation
+                dirty = True
+                print("  [%s] %r -> %r" % (direction, text[:40], translation[:40]))
                 sys.stdout.flush()
-                os.remove(req_path)
-                continue
+                done.append(req_path)
 
-            cache[direction][key] = translation
-            save_cache(cache_file, cache)
-            print("  [%s] %r -> %r" % (direction, text[:40], translation[:40]))
-            sys.stdout.flush()
-            os.remove(req_path)
+            # One atomic write per cycle (only when something changed), THEN drop
+            # the processed queue files. If the service dies between the save and
+            # the removals, the next start just re-processes them (cache hits,
+            # instant - no inference).
+            if dirty:
+                save_cache(cache_file, cache)
+            for req_path in done:
+                try:
+                    os.remove(req_path)
+                except OSError:
+                    pass
 
         time.sleep(args.poll)
 
